@@ -1,5 +1,9 @@
-# This Vercel project (repository root) is backend-only.
-# Keep the Next.js frontend and unrelated snapshots out of the deployment
-# so the Python backend is detected and built on its own.
-frontend
+# NOTE: This file is applied at upload time to EVERY Vercel project
+# connected to this repo, including the frontend project
+# (Root Directory: frontend). Do NOT exclude frontend/ here:
+# it strips the frontend sources from the frontend project's build,
+# producing an empty app that serves only a 404 page.
+# The backend project is pinned by the root vercel.json
+# (functions: api/index.py), so it builds on its own without
+# excluding the frontend.
 OneDrive
