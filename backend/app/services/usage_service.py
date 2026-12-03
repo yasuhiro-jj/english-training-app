@@ -6,8 +6,13 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# 無料プランはなし。登録後7日間はフル機能、その後は有料プランが必須。
+# 無料プランはなし。登録後7日間は制限つきの無料体験、その後は有料プランが必須。
 TRIAL_DAYS = 7
+
+# 無料体験期間中の制限(ストア掲載の説明と一致させること)
+TRIAL_DAILY_LESSONS = 1
+TRIAL_DAILY_AI_MESSAGES = 10
+TRIAL_WHISPER_MINUTES = 20.0
 
 # 体験の終了日が未設定の既存ユーザーは、この日(またはそのユーザーの登録日の遅い方)から7日間を体験期間とする
 TRIAL_ENFORCEMENT_START = datetime.fromisoformat(
@@ -130,7 +135,7 @@ class UsageService:
                 base = max(created, TRIAL_ENFORCEMENT_START) if created else TRIAL_ENFORCEMENT_START
                 trial_ends_at = base + timedelta(days=TRIAL_DAYS)
 
-            # 体験期間内ならフル機能、過ぎたら使えない(無料プランはなし)
+            # 体験期間内なら制限つきで利用可、過ぎたら使えない(無料プランはなし)
             is_trial = status != "expired" and datetime.now(timezone.utc) <= trial_ends_at
             if not is_trial:
                 status = "expired"
@@ -238,20 +243,45 @@ class UsageService:
                 "should_fallback_to_stt": bool
             }
         """
-        access = await self.check_access(email)
-        if not access["allowed"]:
+        subscription = await self.get_user_subscription_status(email)
+        if subscription.get("status") == "expired":
             return {
                 "allowed": False,
-                "reason": access["reason"],
+                "reason": ACCESS_EXPIRED_MESSAGE,
                 "remaining_minutes": 0.0,
                 "should_fallback_to_stt": False
             }
 
-        # 体験期間中・有料プランともに、音声認識の回数・時間の制限はなし
+        # 有料プラン・常時利用アカウントは制限なし
+        if not subscription.get("is_trial"):
+            return {
+                "allowed": True,
+                "reason": "",
+                "remaining_minutes": None,
+                "should_fallback_to_stt": False
+            }
+
+        # 体験期間中: Whisperは月20分まで
+        usage_minutes = await self.get_whisper_usage_this_month(email)
+        remaining = TRIAL_WHISPER_MINUTES - usage_minutes
+        if remaining <= 0:
+            return {
+                "allowed": False,
+                "reason": f"無料体験のWhisper使用上限（{int(TRIAL_WHISPER_MINUTES)}分）に達しました。端末の音声認識をご利用ください。",
+                "remaining_minutes": 0.0,
+                "should_fallback_to_stt": True
+            }
+        if requested_minutes > remaining:
+            return {
+                "allowed": False,
+                "reason": f"Whisper残り{remaining:.1f}分です。端末STTをご利用ください。",
+                "remaining_minutes": remaining,
+                "should_fallback_to_stt": True
+            }
         return {
             "allowed": True,
             "reason": "",
-            "remaining_minutes": None,
+            "remaining_minutes": remaining,
             "should_fallback_to_stt": False
         }
 
@@ -309,22 +339,30 @@ class UsageService:
     
     async def can_use_lesson(self, email: str) -> Dict:
         """
-        レッスン使用可能かチェック（体験期間中・有料プランは制限なし。体験終了後は使用不可）
-        
+        レッスン使用可能かチェック（体験期間中は1日1レッスンまで。有料プランは制限なし。体験終了後は使用不可）
+
         Returns:
             {
                 "allowed": bool,
                 "reason": str,
-                "remaining_lessons": int
+                "remaining_lessons": Optional[int]
             }
         """
-        access = await self.check_access(email)
-        # 体験期間中・有料プランともに、1日あたりのレッスン数の制限はなし
-        return {
-            "allowed": access["allowed"],
-            "reason": access["reason"],
-            "remaining_lessons": None
-        }
+        subscription = await self.get_user_subscription_status(email)
+        if subscription.get("status") == "expired":
+            return {"allowed": False, "reason": ACCESS_EXPIRED_MESSAGE, "remaining_lessons": 0}
+
+        if not subscription.get("is_trial"):
+            return {"allowed": True, "reason": "", "remaining_lessons": None}
+
+        daily_count = await self.get_daily_lesson_count(email)
+        if daily_count >= TRIAL_DAILY_LESSONS:
+            return {
+                "allowed": False,
+                "reason": f"無料体験では1日{TRIAL_DAILY_LESSONS}レッスンまでです。明日またお試しください。",
+                "remaining_lessons": 0
+            }
+        return {"allowed": True, "reason": "", "remaining_lessons": TRIAL_DAILY_LESSONS - daily_count}
     
     async def add_lesson_usage(self, email: str):
         """レッスン使用を記録"""
@@ -420,22 +458,31 @@ class UsageService:
     
     async def can_use_ai_chat(self, email: str) -> Dict:
         """
-        AIコーチング使用可能かチェック（体験期間中・有料プランは制限なし。体験終了後は使用不可）
-        
+        AIコーチング使用可能かチェック（体験期間中は1日10メッセージまで。有料プランは制限なし。体験終了後は使用不可）
+
         Returns:
             {
                 "allowed": bool,
                 "reason": str,
-                "remaining_messages": int
+                "remaining_messages": Optional[int]
             }
         """
-        access = await self.check_access(email)
-        # 体験期間中はメッセージ数の制限なし。Basicの月100メッセージは、従来どおり未実装(Premiumと同じ扱い)
-        return {
-            "allowed": access["allowed"],
-            "reason": access["reason"],
-            "remaining_messages": None
-        }
+        subscription = await self.get_user_subscription_status(email)
+        if subscription.get("status") == "expired":
+            return {"allowed": False, "reason": ACCESS_EXPIRED_MESSAGE, "remaining_messages": 0}
+
+        # 有料プランは制限なし(Basicの月100メッセージは従来どおり未実装)
+        if not subscription.get("is_trial"):
+            return {"allowed": True, "reason": "", "remaining_messages": None}
+
+        daily_count = await self.get_daily_ai_messages_count(email)
+        if daily_count >= TRIAL_DAILY_AI_MESSAGES:
+            return {
+                "allowed": False,
+                "reason": f"無料体験では1日{TRIAL_DAILY_AI_MESSAGES}メッセージまでです。明日またお試しください。",
+                "remaining_messages": 0
+            }
+        return {"allowed": True, "reason": "", "remaining_messages": TRIAL_DAILY_AI_MESSAGES - daily_count}
     
     async def add_ai_chat_usage(self, email: str):
         """AIコーチングメッセージ使用を記録"""

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from app.models.schemas import WhisperTranscribeRequest, WhisperTranscribeResponse
 from app.services.whisper_service import WhisperService
-from app.services.usage_service import UsageService
+from app.services.usage_service import UsageService, TRIAL_WHISPER_MINUTES
 from app.deps import get_current_user
 import logging
 
@@ -20,7 +20,8 @@ async def transcribe_audio(
 ):
     """
     音声をWhisper APIで文字起こし
-    - 登録後7日間の体験期間・有料プラン: 無制限
+    - 無料体験（登録後7日間）: 月20分まで
+    - 有料プラン: 無制限
     - 体験終了後で有料プランなし: 使用不可
     """
     user_email = user.get("email")
@@ -57,8 +58,12 @@ async def transcribe_audio(
         # 4. 使用量を記録
         await usage_service.add_whisper_usage(user_email, result["usage_minutes"])
         
-        # 5. 体験期間中・有料プランともに、音声認識の時間制限はなし
-        result["remaining_minutes"] = None
+        # 5. 残り時間を計算（無料体験のみ）
+        if is_trial:
+            usage_this_month = await usage_service.get_whisper_usage_this_month(user_email)
+            result["remaining_minutes"] = max(0.0, TRIAL_WHISPER_MINUTES - usage_this_month)
+        else:
+            result["remaining_minutes"] = None
 
         # 6. レスポンス返却
         return WhisperTranscribeResponse(

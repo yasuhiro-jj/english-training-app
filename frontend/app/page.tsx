@@ -160,11 +160,17 @@ export default function LandingPage() {
               </Link>
             </div>
             <p className="text-xs text-gray-500 mb-2">
-              ✓ クレジットカード登録不要 ✓ 7日間フル機能をお試し ✓ 体験終了後も自動課金なし
+              ✓ クレジットカード登録不要 ✓ 7日間の無料体験 ✓ 体験終了後も自動課金なし
             </p>
             <div className="mt-4 p-4 bg-indigo-50 border border-indigo-200 rounded-lg max-w-2xl mx-auto">
-              <p className="text-xs text-indigo-700">
-                無料体験は7日間、すべての機能を制限なしでお試しいただけます。体験期間終了後は閲覧のみとなります。
+              <p className="text-xs font-bold text-indigo-800 mb-2">無料体験（7日間）の1日の制限</p>
+              <ul className="text-xs text-indigo-700 space-y-1 text-left inline-block">
+                <li>・レッスン: 1日1レッスンまで</li>
+                <li>・AIコーチング: 1日10メッセージまで</li>
+                <li>・Whisper音声認識: 月20分まで</li>
+              </ul>
+              <p className="text-xs text-indigo-700 mt-2">
+                体験期間終了後は、プランをお選びいただくまでAI機能をご利用いただけません（過去の記録の閲覧は可能です）。
               </p>
             </div>
           </FadeInUp>
@@ -539,7 +545,7 @@ export default function LandingPage() {
               <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 mb-4">
                 まずは無料で始めて、<br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600">
-                  7日間フル機能をお試しください
+                  7日間、気軽にお試しください
                 </span>
               </h2>
               <p className="text-base sm:text-lg md:text-xl text-gray-600 max-w-3xl mx-auto">
@@ -569,11 +575,11 @@ export default function LandingPage() {
                 <ul className="space-y-4 mb-8">
                   <li className="flex items-start">
                     <CheckCircle2 className="w-5 h-5 text-green-500 mr-3 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">レッスン無制限</span>
+                    <span className="text-gray-700">1日1レッスン</span>
                   </li>
                   <li className="flex items-start">
                     <CheckCircle2 className="w-5 h-5 text-green-500 mr-3 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">詳細なAIフィードバック</span>
+                    <span className="text-gray-700">AIコーチング 1日10メッセージまで</span>
                   </li>
                   <li className="flex items-start">
                     <CheckCircle2 className="w-5 h-5 text-green-500 mr-3 mt-0.5 flex-shrink-0" />
@@ -581,7 +587,7 @@ export default function LandingPage() {
                   </li>
                   <li className="flex items-start">
                     <CheckCircle2 className="w-5 h-5 text-green-500 mr-3 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">音声認識による会話練習</span>
+                    <span className="text-gray-700">音声認識による会話練習（月20分まで）</span>
                   </li>
                 </ul>
                 <Link href={user ? "/dashboard" : "/signup"}>

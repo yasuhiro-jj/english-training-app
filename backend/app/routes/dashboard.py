@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from app.services.notion_service import NotionService
-from app.services.usage_service import UsageService
+from app.services.usage_service import UsageService, TRIAL_DAILY_LESSONS, TRIAL_DAILY_AI_MESSAGES
 from app.deps import get_current_user
 import logging
 
@@ -28,12 +28,24 @@ async def get_dashboard_stats(user: dict = Depends(get_current_user)):
             "plan": subscription.get("plan", "free")
         }
         
+        # 無料体験中のみ、1日の使用状況を返す
+        usage_info = {}
+        if subscription.get("is_trial"):
+            daily_lessons = await usage_service.get_daily_lesson_count(email)
+            daily_ai_messages = await usage_service.get_daily_ai_messages_count(email)
+            usage_info = {
+                "daily_lessons": daily_lessons,
+                "daily_ai_messages": daily_ai_messages,
+                "remaining_lessons": max(0, TRIAL_DAILY_LESSONS - daily_lessons),
+                "remaining_ai_messages": max(0, TRIAL_DAILY_AI_MESSAGES - daily_ai_messages)
+            }
+
         return {
             "summary": stats,
             "mistake_trends": mistakes,
             "recent_feedback": recent_feedback,
             "subscription": trial_info,
-            "usage": {}
+            "usage": usage_info
         }
     except Exception as e:
         logger.error(f"Failed to load dashboard stats for {email}: {e}")

@@ -50,12 +50,61 @@ def test_new_user_within_seven_days_has_full_access():
     assert asyncio.run(svc.check_access("a@example.com"))["allowed"] is True
 
 
-def test_trial_has_no_daily_limits():
-    svc = _service(_props(trial_end=NOW + timedelta(days=3)))
+def _props_with_usage(trial_end, lessons=0, messages=0, whisper=0.0):
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    props = _props(trial_end=trial_end)
+    props["Last Lesson Date"] = {"date": {"start": today.isoformat()}}
+    props["Daily Lessons Count"] = {"number": lessons}
+    props["Last AI Message Date"] = {"date": {"start": today.isoformat()}}
+    props["Daily AI Messages Count"] = {"number": messages}
+    props["Whisper Usage Minutes (This Month)"] = {"number": whisper}
+    return props
+
+
+def test_trial_allows_within_limits():
+    svc = _service(_props_with_usage(NOW + timedelta(days=3), lessons=0, messages=9, whisper=5.0))
+    lesson = asyncio.run(svc.can_use_lesson("a@example.com"))
+    assert lesson["allowed"] is True and lesson["remaining_lessons"] == 1
+    chat = asyncio.run(svc.can_use_ai_chat("a@example.com"))
+    assert chat["allowed"] is True and chat["remaining_messages"] == 1
+    whisper = asyncio.run(svc.can_use_whisper("a@example.com", 10))
+    assert whisper["allowed"] is True and whisper["remaining_minutes"] == 15.0
+
+
+def test_trial_daily_limits_are_enforced():
+    svc = _service(_props_with_usage(NOW + timedelta(days=3), lessons=1, messages=10))
+    lesson = asyncio.run(svc.can_use_lesson("a@example.com"))
+    assert lesson["allowed"] is False and "1日1レッスン" in lesson["reason"]
+    chat = asyncio.run(svc.can_use_ai_chat("a@example.com"))
+    assert chat["allowed"] is False and "1日10メッセージ" in chat["reason"]
+
+
+def test_trial_whisper_monthly_limit_is_enforced():
+    svc = _service(_props_with_usage(NOW + timedelta(days=3), whisper=20.0))
+    result = asyncio.run(svc.can_use_whisper("a@example.com", 1))
+    assert result["allowed"] is False and result["should_fallback_to_stt"] is True
+
+    svc = _service(_props_with_usage(NOW + timedelta(days=3), whisper=19.0))
+    result = asyncio.run(svc.can_use_whisper("a@example.com", 5))
+    assert result["allowed"] is False and result["remaining_minutes"] == 1.0
+
+
+def test_paid_plan_has_no_trial_limits():
+    props = _props_with_usage(NOW - timedelta(days=30), lessons=5, messages=50, whisper=100.0)
+    props["Subscription Plan"] = {"select": {"name": "Premium"}}
+    props["Subscription Status"] = {"select": {"name": "Active"}}
+    svc = _service(props)
     assert asyncio.run(svc.can_use_lesson("a@example.com"))["allowed"] is True
     assert asyncio.run(svc.can_use_ai_chat("a@example.com"))["allowed"] is True
-    whisper = asyncio.run(svc.can_use_whisper("a@example.com", 600))
-    assert whisper["allowed"] is True and whisper["remaining_minutes"] is None
+    assert asyncio.run(svc.can_use_whisper("a@example.com", 600))["allowed"] is True
+
+
+def test_unlimited_account_bypasses_trial_limits(monkeypatch):
+    monkeypatch.setenv("UNLIMITED_ACCESS_EMAILS", "owner@example.com")
+    svc = _service(_props_with_usage(NOW - timedelta(days=90), lessons=9, messages=99, whisper=500.0))
+    assert asyncio.run(svc.can_use_lesson("owner@example.com"))["allowed"] is True
+    assert asyncio.run(svc.can_use_ai_chat("owner@example.com"))["allowed"] is True
+    assert asyncio.run(svc.can_use_whisper("owner@example.com", 600))["allowed"] is True
 
 
 def test_after_seven_days_all_ai_features_are_blocked():
