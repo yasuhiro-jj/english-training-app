@@ -85,6 +85,7 @@ function SessionPageInner() {
     const [analysisResult, setAnalysisResult] = useState<any | null>(null);
     const [lessons, setLessons] = useState<LessonOption[]>([]);
     const [isGenerating, setIsGenerating] = useState(false);
+    const generatingRef = useRef(false);
     const [hasProcessedLesson, setHasProcessedLesson] = useState(false);
     
     // Read Aloud コントロール用の状態
@@ -924,14 +925,26 @@ function SessionPageInner() {
     };
 
     const handleGenerate = async () => {
+        // 連打対策: stateの更新は非同期なので、refで即座に二重実行を止める
+        if (generatingRef.current) return;
+        generatingRef.current = true;
         console.log('[Session] handleGenerate started');
         setIsGenerating(true);
         setError('');
         const generationStartedAt = Date.now();
         try {
-            // URLパラメータから難易度を取得（デフォルトは2=中級）
+            // 難易度: URLパラメータ → 前回選んだ難易度 → 2(中級) の順で決める
             const levelParam = searchParams.get('level');
-            const level = levelParam ? parseInt(levelParam, 10) : 2;
+            let level = levelParam ? parseInt(levelParam, 10) : NaN;
+            if (![1, 2, 3].includes(level)) {
+                level = 2;
+                try {
+                    const saved = Number(localStorage.getItem('deepspeak_selected_level'));
+                    if ([1, 2, 3].includes(saved)) level = saved;
+                } catch {
+                    // localStorageが使えない環境ではデフォルト
+                }
+            }
             console.log('[Session] Generating lessons with level:', level);
             const response = await api.generateLessons(level);
             saveGenerationSeconds((Date.now() - generationStartedAt) / 1000);
@@ -942,6 +955,7 @@ function SessionPageInner() {
             console.error('[Session] handleGenerate error:', err);
             setError(err.message || 'レッスンの生成に失敗しました');
         } finally {
+            generatingRef.current = false;
             setIsGenerating(false);
             console.log('[Session] handleGenerate finished');
         }

@@ -8,6 +8,8 @@ import AIChat from '../../components/AIChat';
 import { PlanCards } from '../../components/PlanCards';
 import { WebOnly } from '../../components/AppEnv';
 
+const LEVEL_STORAGE_KEY = 'deepspeak_selected_level';
+
 export default function DashboardPage() {
     const { user, loading: authLoading } = useRequireAuth();
     const router = useRouter();
@@ -16,6 +18,25 @@ export default function DashboardPage() {
     const [error, setError] = useState('');
     const [showTrialExpiredNotification, setShowTrialExpiredNotification] = useState(false);
     const [selectedLevel, setSelectedLevel] = useState(2); // デフォルトは中級 (B1-B2)
+
+    // 前回選んだ難易度を復元する(画面に戻るたびに「中級者」へ戻らないように)
+    useEffect(() => {
+        try {
+            const saved = Number(localStorage.getItem(LEVEL_STORAGE_KEY));
+            if ([1, 2, 3].includes(saved)) setSelectedLevel(saved);
+        } catch {
+            // localStorageが使えない環境ではデフォルトのまま
+        }
+    }, []);
+
+    const handleLevelChange = (level: number) => {
+        setSelectedLevel(level);
+        try {
+            localStorage.setItem(LEVEL_STORAGE_KEY, String(level));
+        } catch {
+            // 保存できなくても動作には影響しない
+        }
+    };
 
     useEffect(() => {
         if (user) {
@@ -127,7 +148,7 @@ export default function DashboardPage() {
                                         value={selectedLevel}
                                         onChange={(e) => {
                                             e.stopPropagation();
-                                            setSelectedLevel(Number(e.target.value));
+                                            handleLevelChange(Number(e.target.value));
                                         }}
                                         onClick={(e) => e.stopPropagation()}
                                         style={{ minWidth: '150px' }}
