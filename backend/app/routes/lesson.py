@@ -3,6 +3,7 @@ from app.models.schemas import LessonGenerateRequest, LessonGenerateResponse, Le
 from app.services import AIService, NewsService, NotionService
 from app.services.usage_service import UsageService
 from app.deps import get_current_user
+import asyncio
 import logging
 from typing import List, Dict
 
@@ -22,6 +23,41 @@ async def require_access(user: dict):
         raise HTTPException(status_code=403, detail=access["reason"])
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_notion_save(lessons, user_email: str) -> None:
+    """生成したレッスンのNotion保存をバックグラウンドで実行する。
+
+    Notion保存（重複チェックのクエリ＋ページ作成）は数秒かかるため、
+    レスポンスを先に返して体感の生成時間を短縮する。
+    /api/session/generate と同じ方式（Issue #6対応）。
+    """
+    lessons_copy = []
+    for lesson in lessons:
+        if hasattr(lesson, 'model_dump'):
+            lessons_copy.append(lesson.model_dump())  # Pydantic v2
+        elif hasattr(lesson, 'dict'):
+            lessons_copy.append(lesson.dict())  # Pydantic v1
+        else:
+            lessons_copy.append(lesson)  # 既に辞書の場合
+
+    def _save():
+        for lesson_dict in lessons_copy:
+            lesson_title = lesson_dict.get('title', 'Unknown') if isinstance(lesson_dict, dict) else 'Unknown'
+            try:
+                page_id = notion_service.save_lesson(lesson_dict, user_email)
+                if page_id:
+                    logger.info(f"レッスンをNotionに保存成功（bg）: {lesson_title} (Page ID: {page_id})")
+                else:
+                    logger.warning(f"レッスンのNotion保存がスキップされました（bg）: {lesson_title} (環境変数が設定されていない可能性があります)")
+            except Exception as e:
+                logger.error(f"レッスンのNotion保存に失敗（bg）: {lesson_title}, エラー: {str(e)}", exc_info=True)
+
+    try:
+        asyncio.get_running_loop().run_in_executor(None, _save)
+    except RuntimeError:
+        # イベントループ外などでは同期実行にフォールバック
+        _save()
 
 
 @router.post("/generate", response_model=LessonGenerateResponse)
@@ -68,35 +104,10 @@ async def generate_lesson(
         
         logger.info(f"レッスン生成成功: {len(lessons)}件")
         
-        # 3. 生成したレッスンをNotionに保存（各レッスンごと）
+        # 3. 生成したレッスンのNotion保存はバックグラウンドで実行（レスポンスを先行返却）
         user_email = user.get("email", "")
-        logger.info(f"Notion保存開始: ユーザー={user_email}, レッスン数={len(lessons)}")
-        for lesson in lessons:
-            try:
-                # Pydanticモデルを辞書に変換
-                if hasattr(lesson, 'model_dump'):
-                    lesson_dict = lesson.model_dump()  # Pydantic v2
-                elif hasattr(lesson, 'dict'):
-                    lesson_dict = lesson.dict()  # Pydantic v1
-                else:
-                    lesson_dict = lesson  # 既に辞書の場合
-                
-                # lessonがdictの場合に備えて、titleを安全に取得
-                lesson_title = lesson_dict.get('title', 'Unknown') if isinstance(lesson_dict, dict) else getattr(lesson, 'title', 'Unknown')
-                
-                logger.info(f"レッスンをNotionに保存開始: {lesson_title}")
-                page_id = notion_service.save_lesson(lesson_dict, user_email)
-                if page_id:
-                    logger.info(f"レッスンをNotionに保存成功: {lesson_title} (Page ID: {page_id})")
-                else:
-                    logger.warning(f"レッスンのNotion保存がスキップされました: {lesson_title} (環境変数が設定されていない可能性があります)")
-            except Exception as e:
-                # lesson_dictが定義されていない場合に備えて、lessonから直接取得を試みる
-                try:
-                    lesson_title = lesson_dict.get('title', 'Unknown') if isinstance(lesson_dict, dict) else getattr(lesson, 'title', 'Unknown')
-                except:
-                    lesson_title = lesson.get('title', 'Unknown') if isinstance(lesson, dict) else 'Unknown'
-                logger.error(f"レッスンのNotion保存に失敗（処理は続行）: {lesson_title}, エラー: {str(e)}", exc_info=True)
+        logger.info(f"Notion保存をバックグラウンドで開始: ユーザー={user_email}, レッスン数={len(lessons)}")
+        _schedule_notion_save(lessons, user_email)
         
         return LessonGenerateResponse(lessons=lessons)
         
@@ -150,35 +161,10 @@ async def generate_lesson_auto(user: dict = Depends(get_current_user), level: in
         
         logger.info(f"レッスン生成成功: {len(lessons)}件")
         
-        # 3. 生成したレッスンをNotionに保存（各レッスンごと）
+        # 3. 生成したレッスンのNotion保存はバックグラウンドで実行（レスポンスを先行返却）
         user_email = user.get("email", "")
-        logger.info(f"Notion保存開始: ユーザー={user_email}, レッスン数={len(lessons)}")
-        for lesson in lessons:
-            try:
-                # Pydanticモデルを辞書に変換
-                if hasattr(lesson, 'model_dump'):
-                    lesson_dict = lesson.model_dump()  # Pydantic v2
-                elif hasattr(lesson, 'dict'):
-                    lesson_dict = lesson.dict()  # Pydantic v1
-                else:
-                    lesson_dict = lesson  # 既に辞書の場合
-                
-                # lessonがdictの場合に備えて、titleを安全に取得
-                lesson_title = lesson_dict.get('title', 'Unknown') if isinstance(lesson_dict, dict) else getattr(lesson, 'title', 'Unknown')
-                
-                logger.info(f"レッスンをNotionに保存開始: {lesson_title}")
-                page_id = notion_service.save_lesson(lesson_dict, user_email)
-                if page_id:
-                    logger.info(f"レッスンをNotionに保存成功: {lesson_title} (Page ID: {page_id})")
-                else:
-                    logger.warning(f"レッスンのNotion保存がスキップされました: {lesson_title} (環境変数が設定されていない可能性があります)")
-            except Exception as e:
-                # lesson_dictが定義されていない場合に備えて、lessonから直接取得を試みる
-                try:
-                    lesson_title = lesson_dict.get('title', 'Unknown') if isinstance(lesson_dict, dict) else getattr(lesson, 'title', 'Unknown')
-                except:
-                    lesson_title = lesson.get('title', 'Unknown') if isinstance(lesson, dict) else 'Unknown'
-                logger.error(f"レッスンのNotion保存に失敗（処理は続行）: {lesson_title}, エラー: {str(e)}", exc_info=True)
+        logger.info(f"Notion保存をバックグラウンドで開始: ユーザー={user_email}, レッスン数={len(lessons)}")
+        _schedule_notion_save(lessons, user_email)
         
         return LessonGenerateResponse(lessons=lessons)
         
@@ -220,5 +206,3 @@ async def get_lesson_history(
             status_code=500,
             detail="レッスン履歴の取得に失敗しました。"
         )
-
-
