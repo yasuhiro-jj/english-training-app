@@ -35,8 +35,9 @@ async def submit_feedback(request: FeedbackRequest):
     else:
         reason = feedback_service.last_error or "unknown"
         logger.error(f"Feedback submission failed: {reason}")
-        # 開発時は原因が分かるように返す（本番では環境変数で無効化）
-        if os.getenv("FEEDBACK_DEBUG", "1") == "1":
+        # 内部の失敗理由（環境変数名など）は既定では利用者に返さない。
+        # 開発時に原因を返したい場合のみ FEEDBACK_DEBUG=1 を明示的に設定する。
+        if os.getenv("FEEDBACK_DEBUG", "0") == "1":
             raise HTTPException(status_code=500, detail=f"フィードバックの送信に失敗しました（{reason}）")
         raise HTTPException(status_code=500, detail="フィードバックの送信に失敗しました")
 
