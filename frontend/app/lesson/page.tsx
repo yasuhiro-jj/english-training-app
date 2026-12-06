@@ -51,6 +51,26 @@ function LessonPageContent() {
   const [lesson, setLesson] = useState<LessonOption | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!loading) {
+      setElapsed(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [loading]);
+
+  const loadingStage =
+    elapsed < 8
+      ? 'ニュース記事を取得しています…'
+      : elapsed < 35
+        ? 'AIが英語レッスンを作成しています…'
+        : '仕上げをしています。もう少しお待ちください…';
   const searchParams = useSearchParams();
 
   useEffect(() => {
@@ -225,6 +245,27 @@ function LessonPageContent() {
             </button>
           </div>
         </div>
+
+        {/* Loading Progress */}
+        {loading && (
+          <div className="mb-8 p-6 rounded-2xl bg-white/5 border border-indigo-500/30 backdrop-blur-xl">
+            <div className="flex items-center gap-4">
+              <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-indigo-400 shrink-0"></div>
+              <div>
+                <p className="text-white font-bold">{loadingStage}</p>
+                <p className="text-sm text-indigo-200/60">
+                  生成には通常30秒ほどかかります（経過 {elapsed} 秒）。このままお待ちください。
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-indigo-500 rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(95, (elapsed / 35) * 100)}%` }}
+              ></div>
+            </div>
+          </div>
+        )}
 
         {/* Error Message */}
         {error && (
